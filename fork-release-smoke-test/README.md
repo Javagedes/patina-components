@@ -4,6 +4,12 @@ Disposable fixture for testing release automation on the fork. Never publish thi
 
 ## Changelog
 
+### 0.1.1
+
+- Verified independent crate version bumps without changing other workspace members.
+- Verified PR-authored release notes synchronize into the crate README.
+- Fork-only smoke test; registry publication remains a dry run.
+
 ### 0.1.0
 
 - Added the initial fork-only test fixture.
