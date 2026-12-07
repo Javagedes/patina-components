@@ -84,9 +84,12 @@ jobs:
           cargo release version "$VERSION_BUMP" --package "$CRATE_NAME" --execute --no-confirm
           version=$(cargo metadata --no-deps --format-version 1 |
             jq -er --arg name "$CRATE_NAME" '.packages[] | select(.name == $name) | .version')
+          manifest=$(cargo metadata --no-deps --format-version 1 |
+            jq -er --arg name "$CRATE_NAME" '.packages[] | select(.name == $name) | .manifest_path')
           {
             echo "previous-version=$previous_version"
             echo "version=$version"
+            echo "manifest=$manifest"
             echo "branch=release/$CRATE_NAME/$version"
           } >> "$GITHUB_OUTPUT"
 
@@ -95,11 +98,15 @@ jobs:
           RELEASE_BRANCH: ${{ steps.release.outputs.branch }}
           CRATE_NAME: ${{ inputs.crate }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_MANIFEST: ${{ steps.release.outputs.manifest }}
         run: |
           git config user.name "patina-automation[bot]"
           git config user.email "patina-automation[bot]@users.noreply.github.com"
           git switch -c "$RELEASE_BRANCH"
-          git add --update
+          git add -- "$RELEASE_MANIFEST"
+          if git ls-files --error-unmatch Cargo.lock > /dev/null 2>&1; then
+            git add -- Cargo.lock
+          fi
           git commit -m "chore: release $CRATE_NAME v$RELEASE_VERSION"
           git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
 
