@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["placeholder"]
+members = ["placeholder", "fork-release-smoke-test"]
 
 [workspace.package]
 license = "Apache-2.0"

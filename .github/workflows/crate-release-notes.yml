@@ -8,7 +8,8 @@ on:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: read
 
 concurrency:
   group: crate-release-notes-${{ github.event.pull_request.number }}
@@ -18,7 +19,7 @@ jobs:
   release-notes:
     name: Release Notes
     if: >-
-      github.repository_owner == 'OpenDevicePartnership' &&
+      github.repository == 'Javagedes/patina-components' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'release/')
     runs-on: ubuntu-latest
@@ -36,22 +37,10 @@ jobs:
         shell: bash
         run: cargo metadata --no-deps --format-version 1 > "$RUNNER_TEMP/release-metadata.json"
 
-      - name: Generate automation token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.PATINA_AUTOMATION_APPLICATION_ID }}
-          private-key: ${{ secrets.PATINA_AUTOMATION_APPLICATION_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: read
-
       - name: Sync and check release notes
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         with:
-          github-token: ${{ steps.app-token.outputs.token }}
+          github-token: ${{ github.token }}
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
@@ -62,7 +51,7 @@ jobs:
               core.notice('The PR is no longer open; release notes were not changed.');
               return;
             }
-            if (pr.user.login !== `${process.env.APP_SLUG}[bot]` ||
+            if (pr.user.login !== 'github-actions[bot]' ||
                 pr.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
                 pr.base.ref !== 'main') {
               throw new Error('Only release PRs opened by the automation app in this repository can sync notes.');

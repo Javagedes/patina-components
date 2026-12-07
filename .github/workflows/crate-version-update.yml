@@ -19,7 +19,8 @@ on:
           - major
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 defaults:
   run:
@@ -32,24 +33,16 @@ concurrency:
 jobs:
   prepare:
     if: >-
-      github.repository_owner == 'OpenDevicePartnership' &&
+      github.repository == 'Javagedes/patina-components' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     steps:
-      - name: Generate automation token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.PATINA_AUTOMATION_APPLICATION_ID }}
-          private-key: ${{ secrets.PATINA_AUTOMATION_APPLICATION_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-
       - name: Check for an existing release PR
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CRATE_NAME: ${{ inputs.crate }}
         with:
-          github-token: ${{ steps.app-token.outputs.token }}
+          github-token: ${{ github.token }}
           script: |
             const pulls = await github.paginate(github.rest.pulls.list, {
               ...context.repo, state: 'open', base: context.payload.repository.default_branch,
@@ -66,7 +59,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ github.token }}
 
       - name: Download Rust tools
         uses: OpenDevicePartnership/patina-devops/.github/actions/rust-tool-cache@37902f7991125091a91ca4054395d2d65576a7f5 # v0.3.16
@@ -119,7 +112,7 @@ jobs:
           PREVIOUS_VERSION: ${{ steps.release.outputs.previous-version }}
           VERSION_BUMP: ${{ inputs.bump }}
         with:
-          github-token: ${{ steps.app-token.outputs.token }}
+          github-token: ${{ github.token }}
           script: |
             const fs = require('node:fs');
             const name = process.env.CRATE_NAME;
