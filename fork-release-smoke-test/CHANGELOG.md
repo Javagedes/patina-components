@@ -2,7 +2,7 @@
 
 ## Since Last Release
 
-## 0.3.1
+## 0.3.0
 
 - Verified manual manifest and changelog updates through an ordinary contributor PR.
 - Verified missing notes and invalid version increments fail the release check.
