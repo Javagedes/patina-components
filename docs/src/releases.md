@@ -1,128 +1,83 @@
 # Releasing a Component
 
-This guide is for repository maintainers with permission to run the release preparation workflow and merge release PRs.
-Contributors do not need to perform these steps when submitting changes.
+Crate versions and changelogs are maintained manually in pull requests. CI checks version changes and release notes;
+merging a version update into `main` publishes the crate using cargo-release.
 
 ## Independent Crates
 
 Components are independently versioned and published to crates.io. Each crate must declare an explicit
 `[package].version` in its manifest rather than inheriting a workspace version. Each crate also declares its own
-dependencies and dependency versions, including its Patina SDK dependency; do not use `[workspace.dependencies]`.
+dependencies and dependency versions; do not use `[workspace.dependencies]`.
+
 Crates must not depend on other workspace components. Crates with `publish = false`, including the placeholder,
 cannot be released.
 
+## Stabilization Plan
+
+Each pre-1.0 crate must document its requirements for reaching an initial `1.0.0` release in its README, or link from
+its README to that documentation. Describe the remaining stabilization work, such as planned API changes, platform
+validation, or testing, and include an anticipated timeline or milestones when known.
+
+Keep this information current as the crate evolves so users can understand its path to stability, rather than leaving
+it on `0.x.y` indefinitely. This is a documentation expectation, not an additional approval gate for `0.x.y` releases.
+
+## Maintaining a Changelog
+
+Each publishable crate must have its own `CHANGELOG.md`. Its README should link to it, for example
+`[Changelog](CHANGELOG.md)`. Update the changelog manually in the same PR that changes the crate, recording user-visible
+changes under `## Since Last Release`. Include breaking changes and migration steps when applicable.
+
+When preparing a release, move the pending notes into a `## <version>` section matching the new manifest version.
+Leave a `## Since Last Release` section for future changes, and keep previous version entries newest first:
+
+```markdown
+# Changelog
+
+## Since Last Release
+
+## 0.2.0
+
+- Added support for configuring the component's timeout.
+- Fixed initialization when optional configuration is absent.
+
+## 0.1.0
+
+- Initial release.
+```
+
+Automation does not edit the changelog or README. CI requires exactly one `## Since Last Release` section and exactly
+one nonempty entry for the version being published. Changelog-only changes do not trigger publication. Keeping notes
+current for ordinary code changes is a contributor and reviewer responsibility, not an additional CI gate.
+
 ## Preparing and Publishing a Release
 
-1. Run **Create Crate Version Update PR** from the Actions tab, selecting the default (`main`) branch.
-2. Enter the Cargo **package name**, not its directory, and choose `patch`, `minor`, or `major`.
-   `cargo-release` calculates the new version from that crate's current manifest version. This workflow supports
-   stable versions only; it does not infer a bump from PR labels or create prereleases.
-3. The workflow opens a PR initially changing only that crate's manifest (and the workspace lockfile, if tracked).
-   Version updates use
-   `cargo release version <bump> --package <crate> --execute --no-confirm` directly in the workflow.
-   Only one release PR per crate may be open.
-4. Edit the **Release Notes** section of the PR description, following [Release Notes](#release-notes).
-   The **Crate Release Notes** workflow commits those notes to the crate's README on the same release branch.
-5. Wait for the **Release Notes** check and normal CI checks on the latest commit, then review and approve the PR.
-6. Merge the PR into `main`. The separate **Publish Component Release** workflow starts automatically, publishes
-   that crate at the exact merged commit, and creates a `<crate-name>-v<version>` tag. Other crates are not published.
-   No GitHub Release or release draft is created.
+1. Manually update the crate's version in its `Cargo.toml` and prepare its matching changelog entry in the same PR.
+   At most one publishable crate may have a version change per PR.
+2. Wait for the **Crate Release** check and normal CI checks, then review and approve the PR.
+3. Merge the PR into `main`. **Publish Component Release** revalidates the changes, publishes the crate at the exact
+   merged commit, and creates a `<crate-name>-v<version>` tag.
 
-**Create Crate Version Update PR** is manual-only and never publishes. **Publish Component Release** runs only for PR
-closure events targeting `main`; its publishing job requires a merged release PR created by the automation app.
-Closing a PR without merging it does not publish anything.
+Existing crates must advance by exactly one patch, minor, or major increment relative to the manifest on `main`.
+Minor bumps reset the patch to zero; major bumps reset both the minor and patch to zero. For example, from `13.0.1`:
 
-For a crate's first publication, choose its initial manifest version so that the selected bump produces the desired
-first published version. For example, `0.0.0` with `minor` produces `0.1.0`. In SemVer, a breaking change to a `0.x`
-crate typically calls for a minor bump, while a breaking change to a stable `1.x` or later crate calls for a major bump.
+* `13.0.2`, `13.1.0`, and `14.0.0` are valid.
+* `13.1.1`, `13.0.3`, skipped minor or major versions, and version decreases are rejected.
 
-Do not rename the generated release branch, edit its version, or add unrelated changes to a release PR. Close it and
-run the workflow again if a different bump is needed. A manually authored version-bump PR does not trigger publication.
-Publishing performs Cargo's package build verification; it does not bypass verification with `--no-verify`.
+Only stable `major.minor.patch` versions are supported. Version validation uses the manifests, not the latest version
+in crates.io.
 
-## Release Notes
+For a new crate, use `0.0.0` to merge it without publishing. Adding a publishable crate at any other stable version
+publishes it immediately when the PR merges, provided its changelog contains the matching release notes. Alternatively,
+introduce it at `0.0.0` and bump it later, for example to `0.1.0`, to make its first publication.
 
-Every published version must have release notes in the crate's own `README.md`, under a `## Changelog` section.
-The crate must already have a `README.md`; the workflow fails rather than creating a missing README.
-Use a `### <version>` heading matching the version in the crate's manifest, with the newest release first.
-Keep entries for previous releases so users can find the crate's release history without GitHub Releases.
-
-For example:
-
-````markdown
-## Changelog
-
-### 1.3.0
-
-- Added support for configuring the component's timeout.
-- Fixed initialization when optional configuration is absent.
-
-### 1.2.3
-
-- Fixed an error when shutting down the component.
-````
-
-Summarize user-visible changes, including fixes and new functionality. Document breaking changes and migration steps
-when applicable, and identify the initial release for a crate's first publication. Links to relevant PRs or issues
-can provide additional context but do not replace the summary.
-
-Write the release notes in the generated PR description, between the following markers. Replace the placeholder
-comment with the actual notes, but keep both marker comments:
-
-````markdown
-## Release Notes
-
-<!-- release-notes:start -->
-- Added support for configuring the component's timeout.
-- Fixed initialization when optional configuration is absent.
-<!-- release-notes:end -->
-````
-
-Editing the PR description triggers **Crate Release Notes**, which adds or updates the matching version's entry in
-the crate README and commits it to the same PR branch. Older release entries and unrelated README sections are
-preserved. The workflow adds a `## Changelog` section if needed, but a missing README must be added manually.
-Use bullets or headings at level four or below within the notes; the workflow supplies the version heading.
-
-The PR description is the source of truth for this release's notes. To revise them, edit that section again rather
-than editing the generated README entry directly. The workflow also runs when commits are pushed or the PR is
-reopened, and does not create another commit when the entry already matches.
-
-The **Release Notes** check fails until meaningful notes are supplied. It also fails for missing or malformed markers,
-a missing README, a manifest version that does not match the release branch, or a failed synchronization. The initial
-release PR is expected to fail this check while its notes are empty. Require this check in the `main` branch protection
-rules to prevent merging without release notes; the workflow does not change repository rules automatically.
-
-Review the resulting README diff and wait for checks on the latest automation commit before approving. Editing the
-notes creates a new commit and may dismiss previous approvals, depending on branch protection settings.
+The publishing workflow runs on pushes to `main`, comparing the exact before-and-after commits. This supports merge,
+squash, and rebase merges. Require pull requests and the **Crate Release** check in branch protection so version updates
+are reviewed before publication; a direct version-changing push to `main` would also trigger publishing.
 
 ## Retrying a Release
 
-If publication or tagging fails, rerun the failed jobs on the original **Publish Component Release** run after correcting
-credentials or registry access. The workflow checks crates.io to skip an already published version, and accepts an
-existing tag only when it points to the same merged commit. Do not move release tags or bump the version just to retry
-a failed tag push.
-If source changes are necessary, prepare a new release PR.
-
-## Release Automation Setup
-
-The automation uses the same secrets as Patina:
-
-* `PATINA_AUTOMATION_APPLICATION_ID` and `PATINA_AUTOMATION_APPLICATION_PRIVATE_KEY`: an installed GitHub App with
-  contents and pull-request write access to this repository. Its token creates the release PR so normal PR checks run.
-  The release-notes workflow uses a token scoped to contents write and pull-request read access to update the PR branch.
-  These app-authored commits trigger normal CI and a new release-notes check. Only release PRs authored by this app can
-  synchronize notes or publish.
-  The existing application ID secret is passed through the action's `client-id` input. The pinned action handles
-  `client-id` and the deprecated `app-id` input identically, so no secret rename or value change is required.
-* `PATINA_CRATES_IO_TOKEN`: a crates.io token permitted to publish the selected crates. The token must have permission
-  to create a crate for its first publication, or ownership/access to an existing crate.
-
-The repository's Actions token needs contents write access to push release tags. Branch protections should require
-normal CI and the **Release Notes** check before merging release PRs; the notes job is skipped for non-release PRs.
-Allow the automation app to commit to release branches. Do not configure a ruleset that prevents the workflow from
-creating per-crate tags.
-
-The removed release-draft workflow and config are synchronized from `OpenDevicePartnership/patina-devops`.
-Before enabling this flow, exclude this repository from the corresponding `update-release-draft.yml` and
-`release-draft-config.yml` entries in that repository's `.sync/Files.yml`; otherwise file synchronization will restore
-them. Keep the existing shared workspace-wide release workflows excluded as well.
+If publication or tagging fails, rerun the failed jobs on the original **Publish Component Release** run after
+correcting credentials or registry access. The workflow checks crates.io to skip an already published version, and
+accepts an existing tag only when it points to the same merged commit. Do not move release tags or bump the version
+just to retry a failed tag push.
+If source changes are necessary, prepare a new version-bump PR.

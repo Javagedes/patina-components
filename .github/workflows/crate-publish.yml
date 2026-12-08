@@ -1,11 +1,15 @@
+# @file crate-publish.yml
+#
+# Publishes a manually versioned crate after changes merge into main.
+# Rechecks the manifest and changelog, publishes with cargo-release, and creates a crate-specific tag.
+#
 # Copyright (c) Microsoft Corporation.
 # SPDX-License-Identifier: Apache-2.0
 name: Publish Component Release
 
 on:
-  pull_request:
+  push:
     branches: [main]
-    types: [closed]
 
 permissions:
   contents: read
@@ -14,77 +18,53 @@ defaults:
   run:
     shell: bash
 
-concurrency:
-  group: component-release-publish-${{ github.event.pull_request.head.ref }}
-  cancel-in-progress: false
-
 jobs:
+  check-release:
+    if: github.repository_owner == 'Javagedes'
+    uses: ./.github/workflows/crate-release-check.yml
+    with:
+      base-sha: ${{ github.event.before }}
+      head-sha: ${{ github.sha }}
+
   publish:
-    if: >-
-      github.repository == 'Javagedes/patina-components' &&
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'release/')
+    needs: check-release
+    if: needs.check-release.outputs.should-publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: crate-publish-${{ needs.check-release.outputs.crate }}-${{ needs.check-release.outputs.version }}
+      cancel-in-progress: false
+    env:
+      CRATE_NAME: ${{ needs.check-release.outputs.crate }}
+      RELEASE_VERSION: ${{ needs.check-release.outputs.version }}
+      RELEASE_TAG: ${{ format('{0}-v{1}', needs.check-release.outputs.crate, needs.check-release.outputs.version) }}
     steps:
-      - name: Verify release PR author
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            if (context.payload.pull_request.user.login !== 'github-actions[bot]') {
-              throw new Error('Only release PRs created by the automation app may publish.');
-            }
-
       - name: Checkout merged release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Download Rust tools
         uses: OpenDevicePartnership/patina-devops/.github/actions/rust-tool-cache@37902f7991125091a91ca4054395d2d65576a7f5 # v0.3.16
 
-      - name: Get release crate and version
-        id: release
-        env:
-          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+      - name: Check release tag
+        id: tag
         run: |
-          if [[ ! "$RELEASE_BRANCH" =~ ^release/([A-Za-z0-9][A-Za-z0-9_-]*)/([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "::error::Expected a release/<crate>/<version> branch."
-            exit 1
-          fi
-          crate="${BASH_REMATCH[1]}"
-          version="${BASH_REMATCH[2]}"
-          manifest_version=$(cargo metadata --no-deps --format-version 1 |
-            jq -er --arg name "$crate" '.packages[] | select(.name == $name) | .version')
-          if [[ "$manifest_version" != "$version" ]]; then
-            echo "::error::The merged crate version does not match the release branch."
-            exit 1
-          fi
-          tag="$crate-v$version"
           tagged=false
-          if git show-ref --verify --quiet "refs/tags/$tag"; then
-            if [[ "$(git rev-parse "$tag^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            if [[ "$(git rev-parse "$RELEASE_TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
               echo "::error::The release tag already points to a different commit."
               exit 1
             fi
             tagged=true
           fi
-          {
-            echo "crate=$crate"
-            echo "version=$version"
-            echo "tag=$tag"
-            echo "tagged=$tagged"
-          } >> "$GITHUB_OUTPUT"
+          echo "tagged=$tagged" >> "$GITHUB_OUTPUT"
 
       - name: Check whether this version is already published
         id: registry
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          CRATE_NAME: ${{ steps.release.outputs.crate }}
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         with:
           script: |
             const name = process.env.CRATE_NAME;
@@ -106,25 +86,19 @@ jobs:
               core.setOutput('published', true);
             }
 
-      - name: Dry-run publish selected crate
+      - name: Publish selected crate
         if: steps.registry.outputs.published != 'true'
         env:
-          CRATE_NAME: ${{ steps.release.outputs.crate }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.PATINA_CRATES_IO_TOKEN }}
         run: cargo release publish --package "$CRATE_NAME" --registry crates-io --allow-branch HEAD --no-confirm
 
       - name: Tag published crate
-        if: steps.release.outputs.tagged != 'true'
-        env:
-          CRATE_NAME: ${{ steps.release.outputs.crate }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        if: steps.tag.outputs.tagged != 'true'
         run: |
           git config user.name "patina-automation[bot]"
           git config user.email "patina-automation[bot]@users.noreply.github.com"
           cargo release tag --package "$CRATE_NAME" --tag-name "$RELEASE_TAG" --allow-branch HEAD --execute --no-confirm
 
       - name: Push release tag
-        env:
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           git push origin "refs/tags/$RELEASE_TAG"
